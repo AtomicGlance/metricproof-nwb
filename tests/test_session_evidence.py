@@ -58,6 +58,40 @@ class SessionEvidenceTests(unittest.TestCase):
             self.assertIn("session-trial-metadata", check_ids)
             self.assertIn("session-curation-gate", check_ids)
 
+    def test_session_graph_paths_respect_configured_direction(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "session.nwb").write_bytes(b"nwb")
+            edges = [["start", "middle"], ["middle", "goal"]]
+            cases = (
+                ("directed forward", True, edges, ["start", "middle", "goal"], []),
+                ("directed reverse", True, edges, ["start", "middle", "start"], [("middle", "start")]),
+                ("directed nonadjacent", True, edges, ["start", "goal"], [("start", "goal")]),
+                ("undirected reverse", False, edges, ["goal", "middle", "start"], []),
+                ("undirected nonadjacent", False, edges, ["start", "goal"], [("start", "goal")]),
+                ("no edge list", True, None, ["start", "goal"], []),
+                ("empty edge list", True, [], ["start", "goal"], []),
+            )
+            for name, directed, graph_edges, path, invalid_edges in cases:
+                with self.subTest(case=name):
+                    config = {"node_ids": ["start", "middle", "goal"], "graph_directed": directed}
+                    if graph_edges is not None:
+                        config["graph_edges"] = graph_edges
+                    manifest = build_manifest(
+                        root,
+                        session={"trials": [{"trial_id": "t1", "start_time": 0, "stop_time": 1, "node_path": path}]},
+                        artifact_specs=[{"path": "session.nwb", "stage": "handoff", "role": "nwb"}],
+                        config=config,
+                    )
+                    summary = run_session_checks(manifest)
+                    result = next(item for item in summary.results if item.check_id == "session-trial-metadata")
+                    self.assertEqual(summary.status, "incomplete" if invalid_edges else "complete")
+                    self.assertEqual(result.status, "fail" if invalid_edges else "pass")
+                    expected_failures = [
+                        {"trial_id": "t1", "path": path, "unknown_nodes": [], "invalid_edges": invalid_edges}
+                    ] if invalid_edges else []
+                    self.assertEqual(result.observed["failures"], expected_failures)
+
     def test_audit_embeds_manifest_and_html_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

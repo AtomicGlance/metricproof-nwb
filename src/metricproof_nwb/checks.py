@@ -131,7 +131,7 @@ def _graph_findings(trials: Any, node_ids: set[str], edges: set[tuple[str, str]]
         for left, right in zip(path_values, path_values[1:]):
             edge = (left, right)
             reverse = (right, left)
-            if edges and edge not in edges and (not directed and reverse not in edges):
+            if edges and edge not in edges and (directed or reverse not in edges):
                 bad_edges.append(edge)
         if unknown or bad_edges:
             failures.append({**item, "unknown_nodes": unknown, "invalid_edges": bad_edges})
